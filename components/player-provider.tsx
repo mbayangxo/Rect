@@ -407,7 +407,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const gen = ++startGenRef.current;
       audio.pause();
       setPlaying(false);
+      trackRef.current = next;
       setTrack(next);
+      setCurrentTime(0);
+      setDuration(0);
       recordedFor.current = null;
       durationPersistedFor.current = null;
       guestPreviewRef.current = false;
@@ -452,11 +455,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        const playbackSrc = (await resolvePlaybackUrl(next)) ?? src;
+        const playbackSrc = (await resolvePlaybackUrl(next).catch(() => null)) ?? src;
+        if (gen !== startGenRef.current) return;
         audio.src = playbackSrc;
         try {
           await audio.play();
         } catch {
+          if (gen !== startGenRef.current) return;
           setPlaying(false);
           setCreditNotice(
             "Couldn't play this track. The file may be missing or unsupported.",
