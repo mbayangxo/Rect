@@ -19,6 +19,9 @@ if (!url || !usableKey(anon)) {
   process.exit(1);
 }
 
+if (process.env.RECT_QA_SUPABASE_URL !== url || process.env.RECT_QA_BASE_URL !== baseUrl || process.env.RECT_ALLOW_QA_WRITES !== "yes") {
+  throw new Error("Explicit isolated QA URL allowlist and write opt-in required");
+}
 const stamp = Date.now();
 const artistEmail = `analytics.e2e.${stamp}@rectsound.test`;
 const fanEmail = `fan.analytics.${stamp}@rectsound.test`;
@@ -27,7 +30,7 @@ const title = `Analytics E2E ${stamp}`;
 
 function buildWav() {
   const sampleRate = 8000;
-  const numSamples = sampleRate;
+  const numSamples = sampleRate * 60;
   const dataSize = numSamples * 2;
   const buf = Buffer.alloc(44 + dataSize);
   buf.write("RIFF", 0);
@@ -181,9 +184,8 @@ async function main() {
     if (!playRes.ok) {
       throw new Error(playBody.error || `play ${i + 1} failed ${playRes.status}`);
     }
-    if (playBody.earnings_error && i === 0) {
-      console.log(`   earnings note: ${playBody.earnings_error}`);
-    }
+    if (playBody.earnings_error) throw new Error(playBody.earnings_error);
+    if (!playBody.play_id) throw new Error("Missing play ID");
     console.log(`   play ${i + 1}`, playBody.play_id ? "ok" : playBody.own_play ? "own" : "?");
   }
 
@@ -226,14 +228,7 @@ async function main() {
   }
 
   if ((analytics.revenue?.streamsXof ?? 0) < 50) {
-    if (analytics.revenue?.earningsReady) {
-      throw new Error(
-        `expected revenue >= 50 XOF with earnings table, got ${analytics.revenue?.streamsXof ?? 0}`,
-      );
-    }
-    console.warn(
-      "   WARN: revenue is 0 — apply 20260830_artist_play_earnings_bootstrap.sql",
-    );
+    throw new Error(`Expected revenue >= 50 XOF, got ${analytics.revenue?.streamsXof ?? 0}`);
   } else {
     console.log("   revenue verified", analytics.revenue?.streamsXof, "XOF");
   }
@@ -244,7 +239,7 @@ async function main() {
     console.log("   chart positions verified", analytics.chartPositions.length);
   }
 
-  console.log("\nPASS: Studio analytics E2E");
+  console.log("\nPASS: Studio analytics API integration (not browser playback)");
   console.log(`   studio: ${baseUrl}/studio/analytics`);
 }
 

@@ -47,10 +47,7 @@ const checks = [
       if (/not_authenticated|track_not_found|insufficient/i.test(error.message)) {
         return { error: null };
       }
-      if (isMissingSchema(error.message)) {
-        return { error };
-      }
-      return { error: null };
+      return { error };
     },
     fix: "20260830_artist_play_earnings_bootstrap.sql",
   },
@@ -66,10 +63,7 @@ const checks = [
       if (/not_authenticated|track_not_found/i.test(error.message)) {
         return { error: null };
       }
-      if (isMissingSchema(error.message)) {
-        return { error };
-      }
-      return { error: null };
+      return { error };
     },
     fix: "20260830_artist_play_earnings_bootstrap.sql",
   },
@@ -93,8 +87,7 @@ const checks = [
     run: async () => {
       const { error } = await client.rpc("new_wave_tracks", { p_limit: 1 });
       if (!error) return { error: null };
-      if (isMissingSchema(error.message)) return { error };
-      return { error: null };
+      return { error };
     },
     fix: "20260831_artist_os_delivery_suite.sql",
   },
@@ -110,8 +103,7 @@ const checks = [
       if (/not_authenticated|artist_|invalid_|cannot_/i.test(error.message)) {
         return { error: null };
       }
-      if (isMissingSchema(error.message)) return { error };
-      return { error: null };
+      return { error };
     },
     fix: "20260831_joko_tips.sql",
   },
@@ -142,7 +134,8 @@ async function main() {
         console.log(`         → ${err?.message}`);
       }
     } else if (err) {
-      console.log(`OK       ${check.name} (${err.message.slice(0, 60)})`);
+      failed += 1;
+      console.log(`FAIL     ${check.name} (${err.message})`);
     } else {
       console.log(`OK       ${check.name}`);
     }

@@ -23,6 +23,9 @@ if (!url || !usableKey(anon)) {
   process.exit(1);
 }
 
+if (process.env.RECT_QA_SUPABASE_URL !== url || process.env.RECT_QA_BASE_URL !== baseUrl || process.env.RECT_ALLOW_QA_WRITES !== "yes") {
+  throw new Error("Explicit isolated QA URL allowlist and write opt-in required");
+}
 const stamp = Date.now();
 const artistEmail = `artist.os.${stamp}@rectsound.test`;
 const fanEmail = `fan.os.${stamp}@rectsound.test`;
@@ -31,7 +34,7 @@ const title = `Artist OS E2E ${stamp}`;
 
 function buildWav() {
   const sampleRate = 8000;
-  const numSamples = sampleRate;
+  const numSamples = sampleRate * 60;
   const dataSize = numSamples * 2;
   const buf = Buffer.alloc(44 + dataSize);
   buf.write("RIFF", 0);
@@ -179,7 +182,7 @@ async function main() {
     fd.set("genre", "Afrobeats");
     fd.set("language", "Wolof");
     fd.set("publish", "1");
-    fd.set("duration_secs", "1");
+    fd.set("duration_secs", "60");
     fd.set("writers", JSON.stringify([{ name: "Artist OS E2E", percent: 100 }]));
     fd.set("audio", new Blob([wav], { type: "audio/wav" }), `e2e-${stamp}.wav`);
     fd.set("cover", new Blob([png], { type: "image/png" }), `cover-${stamp}.png`);
@@ -214,7 +217,7 @@ async function main() {
         cover_art_url: pub.publicUrl,
         artist_id: artistId,
         status: "live",
-        duration_secs: 1,
+        duration_secs: 60,
       })
       .select("id")
       .maybeSingle();
@@ -264,6 +267,7 @@ async function main() {
     });
     const playBody = await playRes.json().catch(() => ({}));
     if (!playRes.ok) throw new Error(playBody.error || `play ${playRes.status}`);
+    if (playBody.earnings_error) throw new Error(playBody.earnings_error);
     playId = playBody.play_id;
   } else {
     const recorded = await fanClient.rpc("record_credited_play", {
@@ -330,32 +334,15 @@ async function main() {
     .from("artist_play_earnings")
     .select("id", { count: "exact", head: true })
     .eq("artist_id", artistId);
-  if (earnErr && /does not exist|PGRST205/i.test(earnErr.message)) {
-    console.warn(
-      "10. WARN: artist_play_earnings missing — run 20260830_artist_play_earnings_bootstrap.sql",
-    );
-  } else {
-    console.log("10. Play earnings rows", earningCount ?? 0);
-    if ((earningCount ?? 0) < 1) {
-      console.warn("   WARN: no earnings row — run artist_play_earnings bootstrap");
-    }
-  }
+  if (earnErr) throw earnErr;
+  if ((earningCount ?? 0) < 1) throw new Error("Missing earnings row");
 
-  console.log("11. Home feed includes track…");
-  const dashRes = await fetch(`${baseUrl}/dashboard`, {
-    headers: { Cookie: "" },
-  });
-  const dashHtml = await dashRes.text();
-  if (!dashHtml.includes(title) && !dashHtml.includes(trackId)) {
-    console.warn("   WARN: track title not in dashboard HTML (may need taste match)");
-  } else {
-    console.log("   dashboard ok");
-  }
-
+  console.log("11. Home feed requires separate authenticated browser verification");
   console.log(
     JSON.stringify(
       {
         ok: true,
+        scope: "API integration only; browser playback and feed not verified",
         steps: [
           "artist login",
           "upload publish",
@@ -366,11 +353,10 @@ async function main() {
           "analytics plays",
           "studio analytics API",
           "play earnings",
-          "home feed",
+          
         ],
         artistEmail,
         fanEmail,
-        password,
         trackId,
         title,
         playCount: count,
