@@ -395,9 +395,9 @@ export async function recordCreditedPlay(
 
   const row = data as Record<string, unknown> | null;
   const balance = Number(row?.credits_remaining);
-  return {
-    ok: true,
-    play_id: row?.play_id != null ? String(row.play_id) : null,
-    balance: Number.isFinite(balance) ? balance : 0,
-  };
+  const playId = row?.play_id == null ? "" : String(row.play_id).trim();
+  if (!playId || row?.credits_remaining == null || !Number.isSafeInteger(balance) || balance < 0) {
+    return { ok: false, code: "failed", error: "Invalid credited-play receipt; reconciliation required." };
+  }
+  return { ok: true, play_id: playId, balance };
 }
