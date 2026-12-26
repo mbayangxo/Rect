@@ -350,61 +350,6 @@ export async function consumePlayCredit(
  * Consume one credit and insert the play in a single DB transaction.
  * Prefer this over consumePlayCredit + manual plays insert.
  */
-async function recordCreditedPlayFallback(
-  supabase: SupabaseClient,
-  trackId: string,
-  starter: number,
-): Promise<CreditedPlayResult> {
-  await supabase.rpc("ensure_play_balance", { p_starter: starter });
-
-  const consumed = await consumePlayCredit(supabase);
-  if (!consumed.ok) {
-    return {
-      ok: false,
-      error: consumed.error,
-      code:
-        consumed.code === "insufficient"
-          ? "insufficient"
-          : consumed.code === "missing_table"
-            ? "missing_table"
-            : "failed",
-    };
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError || !user) {
-    return {
-      ok: false,
-      error: "Sign in required to record plays.",
-      code: "not_authenticated",
-    };
-  }
-
-  const { data: play, error: playError } = await supabase
-    .from("plays")
-    .insert({ track_id: trackId, listener_id: user.id })
-    .select("id")
-    .maybeSingle();
-
-  if (playError || !play?.id) {
-    return {
-      ok: false,
-      error: playError?.message || "Play not recorded",
-      code: "failed",
-    };
-  }
-
-  return {
-    ok: true,
-    play_id: String(play.id),
-    balance: consumed.balance,
-  };
-}
-
 export async function recordCreditedPlay(
   supabase: SupabaseClient,
   trackId: string,
@@ -422,7 +367,7 @@ export async function recordCreditedPlay(
 
   if (error) {
     if (isMissingRelation(error.message)) {
-      return recordCreditedPlayFallback(supabase, id, starter);
+      return { ok: false, error: "Atomic credited-play RPC is missing; apply required migrations.", code: "missing_table" };
     }
     if (/not_authenticated/i.test(error.message)) {
       return {
@@ -441,9 +386,9 @@ export async function recordCreditedPlay(
         code: "insufficient",
       };
     }
-    // Atomic RPC broken (e.g. play_id uuid/bigint drift) — two-step fallback.
+    // Never debit credits separately from recording the play.
     if (/invalid input syntax for type bigint|invalid input syntax for type uuid/i.test(error.message)) {
-      return recordCreditedPlayFallback(supabase, id, starter);
+      return { ok: false, error: "Atomic credited-play RPC has incompatible ID types.", code: "failed" };
     }
     return { ok: false, error: error.message, code: "failed" };
   }
