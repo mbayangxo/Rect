@@ -157,6 +157,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [immersiveOpen, setImmersiveOpen] = useState(false);
   const [savingQueue, setSavingQueue] = useState(false);
   const recordedFor = useRef<string | null>(null);
+  const listenedSeconds = useRef(0);
+  const lastSample = useRef<{ position: number; clock: number } | null>(null);
   const recordPlayRef = useRef<(trackId: string) => Promise<void>>(
     async () => undefined,
   );
@@ -231,11 +233,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const current = trackRef.current;
       if (!current?.id) return;
       if (recordedFor.current === current.id) return;
-      const t = audio.currentTime || 0;
       const dur = audio.duration || 0;
       const shortTrack =
         Number.isFinite(dur) && dur > 0 && dur < CREDITED_LISTEN_SECS;
-      if (t >= CREDITED_LISTEN_SECS || (shortTrack && audio.ended)) {
+      if (listenedSeconds.current >= CREDITED_LISTEN_SECS || (shortTrack && audio.ended && listenedSeconds.current >= Math.max(0.1, dur - 0.25))) {
         void recordPlayRef.current(current.id);
       }
     };
@@ -249,6 +250,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setPlaying(false);
         setCreditNotice("Preview ended — sign in to keep listening.");
         return;
+      }
+      const now = performance.now();
+      const previous = lastSample.current;
+      lastSample.current = { position: t, clock: now };
+      if (previous && !audio.paused && !audio.seeking) {
+        const delta = t - previous.position;
+        const elapsed = (now - previous.clock) / 1000;
+        if (delta > 0 && delta <= elapsed * Math.max(1, audio.playbackRate) + 0.1) {
+          listenedSeconds.current += Math.min(delta, elapsed);
+        }
       }
       setCurrentTime(t);
       maybeCreditListen();
@@ -278,8 +289,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           /* best-effort catalog fill */
         });
     };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const resetSample = () => { lastSample.current = null; };
+    const onPlay = () => { resetSample(); setPlaying(true); };
+    const onPause = () => { resetSample(); setPlaying(false); };
+    audio.addEventListener("seeking", resetSample);
+    audio.addEventListener("waiting", resetSample);
     const onError = () => {
       setPlaying(false);
       setCreditNotice(
@@ -299,6 +313,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       audio.pause();
+      audio.removeEventListener("seeking", resetSample);
+      audio.removeEventListener("waiting", resetSample);
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("loadedmetadata", onMeta);
       audio.removeEventListener("play", onPlay);
@@ -412,6 +428,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setCurrentTime(0);
       setDuration(0);
       recordedFor.current = null;
+      listenedSeconds.current = 0;
+      lastSample.current = null;
       durationPersistedFor.current = null;
       guestPreviewRef.current = false;
       setLoginNext(`/songs/${next.id}`);
