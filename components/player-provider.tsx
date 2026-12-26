@@ -27,8 +27,8 @@ import { trackArtist, trackTitle, type TrackRow } from "@/lib/tracks";
 const PLAYER_PREFS_KEY = "rect-player-prefs";
 /** Guests get a short sample; full streams require sign-in (credits). */
 const GUEST_PREVIEW_SECS = 30;
-/** Credit + chart play only after this much listen time (skips don't count). */
-const CREDITED_LISTEN_SECS = 30;
+/** Credit + chart play only after 60 seconds of accumulated listening. */
+const CREDITED_LISTEN_SECS = 60;
 
 type PlayerPrefs = {
   volume: number;
@@ -233,10 +233,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const current = trackRef.current;
       if (!current?.id) return;
       if (recordedFor.current === current.id) return;
-      const dur = audio.duration || 0;
-      const shortTrack =
-        Number.isFinite(dur) && dur > 0 && dur < CREDITED_LISTEN_SECS;
-      if (listenedSeconds.current >= CREDITED_LISTEN_SECS || (shortTrack && audio.ended && listenedSeconds.current >= Math.max(0.1, dur - 0.25))) {
+      if (listenedSeconds.current >= CREDITED_LISTEN_SECS) {
         void recordPlayRef.current(current.id);
       }
     };
